@@ -100,13 +100,13 @@ const DR=new RegExp(String.raw`(?<!\d)(\d{4})-(\d\d)-(\d\d)(?!\d)|(?<![\d.\/])(\
 // Month name -> number via its first 3 letters
 const mn=x=>MON[x.toLowerCase().slice(0,3)];
 // Number words (German + English) so 'zwei Erwachsene' / 'two adults' work; nv() converts word-or-digit to number
-const NUM={ein:1,eine:1,einen:1,einem:1,zwei:2,drei:3,vier:4,"fünf":5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+const NUM={elf:11,"zwölf":12,dreizehn:13,vierzehn:14,"fünfzehn":15,sechzehn:16,siebzehn:17,achtzehn:18,neunzehn:19,zwanzig:20,eleven:11,twelve:12,fourteen:14,fifteen:15,twenty:20,ein:1,eine:1,einen:1,einem:1,zwei:2,drei:3,vier:4,"fünf":5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
 const NP='\\d+|'+Object.keys(NUM).join('|'),nv=s=>NUM[s.toLowerCase()]??+s;
 // Common first names (German, Indonesian, international). Used to decide 'First Last' vs 'Last First' order
 const FN=new Set(`anna maria eva regina heike florian kathrin ulrike heinz robert maxi thomas susanne laura christian angelika manuel caroline stefanie sophie josefa claudia andré andre john tassawar wilfried grzegorz andreas birgit michael stefan peter hans klaus jürgen wolfgang werner martin markus matthias sabine petra monika andrea julia lisa lena sarah sandra nicole katrin karin ursula gabriele brigitte helga renate christine daniel alexander thomas tobias lukas jan jonas felix max paul david simon sebastian dominik patrick jochen frank uwe ralf dirk bernd horst rainer anja silke nina laura marie sophia emma hannah lea mia leon noah ben tim tom kai jens olaf ingrid elisabeth barbara angela jana jessica melanie ahmad muhammad budi agus dewi sari putri siti rina eko andi dian wahyu rizky fajar hendra joko bambang ratna yuni indra james mary william emily oliver jack harry charlotte amelia george thomas richard charles joseph david chris kevin brian anne anna`.split(/\s+/));
 // Context keywords. For every date we look at the words nearest to it and classify it as:
 //  ign = transfer/flight date (ignored), park = parking, ret = return/pick-up, stay = overnight stay
-const KW={ign:/transfer|shuttle|taxi|flug|flieg|fly|flight|landung|landet|abflug|terminal|hinfahrt|rückfahrt|abhol|pick.?up/gi,park:/park|stellplatz|pkw|\bautos?\b|fahrzeug|wagen|\bcar\b|vehicle|garage|stehen/gi,ret:/zur[üu]ck|rückkehr|return|rückreise|heimreise|back home/gi,stay:/[uü]bernacht|\bün\b|\bü\/|nächte|nacht|zimmer|room|\bdz\b|\bez\b|doppel|einzel|stay|sleep|night|schlaf|check|anreis|arriv|abreis|hotel|bett|unterkunft/gi};
+const KW={ign:/transfer|shuttle|taxi|flug|flieg|fly\w*|flight|\bland(?:s|ing|ed)?\b|landung|landet|abflug|terminal|hinfahrt|rückfahrt|abhol|pick.?up/gi,park:/park|pa?k+pla\w*|stellplatz|pkw|\bautos?\b|fahrzeug|wagen|\bcar\b|vehicle|garage|stehen/gi,ret:/zur[üu]ck|rückkehr|return|rückreise|heimreise|back home/gi,stay:/[uü]bernacht|\bün\b|\bü\/|nächte|nacht|zimmer|room|\bdz\b|\bez\b|doppel|einzel|stay|sleep|night|schlaf|check|anreis+|arriv|abreis+|hotel|bett|unterkunft|komm(?:e|en|t)\b|ankomm|eintreff|wochenende|weekend|[uü]berachtung|ubernachtung|uebernachtung/gi};
 // Detects 'Park Sleep & Fly' written in many ways (psf, sleep park fly ...)
 const PSF=/park\W{0,3}sleep\W{0,3}(?:&|and|und|\+)?\W{0,3}fly|sleep\W{0,3}park\W{0,3}(?:&|and|und)?\W{0,3}fly|\bpsf\b|park\/sleep\/fly/gi;
 // Connector words between two dates that make them a RANGE ('bis', 'auf den', '-', 'to', 'until')
@@ -146,10 +146,14 @@ function groups(t,tk){const G=[];
 // Step 3a: returns the keyword category (ign/park/ret/stay) closest to a date (before or after it)
 function pick(b,a){let best=null,bd=90;
  for(const c of['ign','park','ret','stay']){KW[c].lastIndex=0;let m;const re=new RegExp(KW[c].source,'gi');
-  while(m=re.exec(b)){const d=b.length-(m.index+m[0].length);if(d<bd||(d===bd&&!best)){bd=d;best=c}}
-  re.lastIndex=0;while(m=re.exec(a)){if(m.index+3<bd){bd=m.index+3;best=c}}}
+  while(m=re.exec(b)){let e=m.index+m[0].length;while(/\p{L}/u.test(b[e]||''))e++;const d=b.length-e;if(d<bd||(d===bd&&!best)){bd=d;best=c}}
+  re.lastIndex=0;while(m=re.exec(a)){if(m.index+5<bd){bd=m.index+5;best=c}}}
  return best}
 
+// Words that tag a flight date as OUTBOUND / RETURN, and a date range as a whole TRIP
+const OUTW=/abflug|hinflug|flieg\w*|(?<!rück)(?<!rueck)(?<!heim)flug (?:geht|startet|am|nach|von)|flight (?:to|on|departs)|fly(?:ing)? out|flying|departure flight|outbound|geht (?:der|unser) flug|abfliegen|starten/i;
+const BACKW=/rückflug|rueckflug|rück\w*|zurück\w*|zurueck|landet|landung|landen|ankunft in|returning|return|back|inbound|heimflug|heimreise|retour|wieder da/i;
+const TRIPW=/reisedaten|reisezeitraum|reise\b|urlaub|ferien|travel dates|trip|vacation|holiday|abwesen|unterwegs/i;
 // Step 3b: label each date/range as stay, parking, return or ignore (+ 'from'/'to'/'dep' hints from the words right before it)
 function classify(t,G,tk){G.forEach((g,i)=>{
  const pe=i?G[i-1].e:0,ns=G[i+1]?G[i+1].s:t.length;
@@ -159,18 +163,23 @@ function classify(t,G,tk){G.forEach((g,i)=>{
  const af=t.slice(g.e,Math.min(ns,g.e+60)).split(/\n|(?<!\d)[.!?;]\s/)[0];
  g.c=pick(cur,af);
  if(!g.c&&i&&/^\s*$/.test(t.slice(G[i-1].e,g.s)))g.c=G[i-1].c;
- const pre=t.slice(Math.max(0,g.s-18),g.s);
+ const pre=t.slice(Math.max(0,g.s-18),g.s),fw=cur.slice(-70)+' '+af;
+ // 'am 14.07. zurück' / 'komme am 14.07. wieder' -> the date is the RETURN, not an arrival
+ if(/^\W*(?:\p{L}+\W+){0,2}(?:zurück|zurueck|wieder|back)(?![\p{L}])/iu.test(af))g.c='ret';
+ if((!g.c||g.c==='park'||g.c==='ign')&&/(?:anreis+\w*|abreis+\w*|check.?in|check.?out|arrival|departure|ankunft)\W*(?:\p{L}+\W+)?$/iu.test(cur.slice(-28)))g.c='stay';
+ g.f='';if(g.c==='ign'||g.c==='ret'){const nr=(s)=>{const e=x=>{const q=[...s.matchAll(new RegExp(x.source,'gi'))].pop();return q?q.index+q[0].length:-1},o=e(OUTW),k=e(BACKW);return k<0&&o<0?'':k>=o?'back':'out'};g.f=nr(cur.slice(-45))||nr(af.slice(0,25));if(g.c==='ret')g.f='back'}
+ if(g.b&&TRIPW.test(cur)&&!/übernacht|zimmer|room|park|stellplatz|schlaf|hotel/i.test(cur)){g.f='trip';g.c='trip'}
  g.k=/(?:\bab(?:\s+dem)?|vom|von|from|starting)\W*$/i.test(pre)?'from':/(?:bis|until|till|zum|to|through|spätestens)\W*(?:zum|einschließlich|dem|den)?\W*$/i.test(pre)?'to':/abreis|check.?out|departure|auschecken|abfahrt|leave/i.test(cur+' '+pre)?'dep':null});
  return G.filter((g,i)=>!G.slice(0,i).some(h=>h.c===g.c&&h.a.d===g.a.d&&h.a.m===g.a.m&&h.a.y===g.a.y&&(!!h.b===!!g.b)))}
 
 // Finds the sender name: takes the line after the closing phrase ('Mit freundlichen Grüßen', 'Best regards' ...),
 // strips titles (Dr./Prof.), splits 'First Last' using the first-name list
 function names(t){
- const clean=l=>{{const q=l.match(/\b(dr|prof)\.?\s/i);window.TI=q?q[1][0].toUpperCase()+q[1].slice(1).toLowerCase()+'.':''}l=l.replace(/^(?:(?:dr|prof|dipl|ing|herr|frau|mr|mrs|ms)\.?\s+)+/i,'').split(/,|<|\(/)[0].trim();
+ const clean=l=>{if(typeof CNT!=='undefined'&&CNT.test(l))return null;{const q=l.match(/\b(dr|prof)\.?\s/i);window.TI=q?q[1][0].toUpperCase()+q[1].slice(1).toLowerCase()+'.':''}l=l.replace(/^(?:(?:dr|prof|dipl|ing|herr|frau|mr|mrs|ms)\.?\s+)+/i,'');if(/^\p{Lu}[\p{L}'-]+,\s*\p{Lu}[\p{L}'-]+\s*$/u.test(l)&&!/(germany|deutschland|austria|österreich|schweiz|switzerland)$/i.test(l))l=l.split(',').reverse().map(x=>x.trim()).join(' ');l=l.split(/,|<|\(/)[0].trim();
   const p=l.split(/\s+(?:und|and|&)\s+/i);let tk=p[0].split(/\s+/);
   if(p.length>1&&tk.length===1){const r=p[1].split(/\s+/);if(r.length>=2)tk=[tk[0],r[r.length-1]]}
   if(tk.length<1||tk.length>4||!tk.every(w=>/^\p{Lu}[\p{L}'’.-]*$/u.test(w)&&!/^(Mit|Freundlichen|Grüßen|Gruß|Vielen|Dank|Von|Tel|Mobil|Gesendet|Hotel|Team|Liebes|Sehr|Beste|Best|Kind|Regards|Danke|Lg|Mfg|Sg|Vg)$/.test(w)))return null;return tk};
- const CL=/mit\s+(?:besten|freundlichen|herzlichen|lieben|vielen)?\s*gr(?:ü|ue)(?:ß|ss)en|(?:viele|liebe|beste|herzliche|freundliche|schöne|sonnige)\w*\s+gr(?:ü|ue)(?:ß|ss)e|\b(?:lg|vg|mfg|sg|gruß|gruss)\b|best regards|kind regards|regards|sincerely|yours|thank you|thanks|danke|(?:vielen|herzlichen)\s+(?:lieben\s+)?dank/gi;
+ const CL=/mit\s+(?:besten|freundlichen|herzlichen|lieben|vielen)?\s*gr(?:ü|ue)(?:ß|ss)en|(?:viele|liebe|beste|herzliche|freundliche|schöne|sonnige)\w*\s+gr(?:ü|ue)(?:ß|ss)e|(?<![\p{L}])(?:lg|vg|mfg|sg|gruß|gruss|grüße|grüsse|gruesse|cheers|hochachtungsvoll|best wishes|freundliche[nr]? grüße)(?![\p{L}])|best regards|kind regards|regards|sincerely|yours|thank you|thanks|danke|(?:vielen|herzlichen)\s+(?:lieben\s+)?dank/giu;
  let m,res=null;
  while(!res&&(m=CL.exec(t))){const L=t.slice(m.index+m[0].length).split('\n').slice(0,5);
   for(let i=0;i<L.length&&!res;i++){const tk=clean(L[i].replace(/^[\s,.!:–-]+/,''));if(tk&&(tk.length>1||i>1)){res=tk;window.TI0=window.TI}}}
@@ -187,10 +196,12 @@ function lang(t){const de=(t.match(/\b(?:der|die|das|und|ich|wir|bitte|angebot|�
 
 // Counts adults and children ('2 Erwachsene', 'zwei Kinder', 'Baby', 'zu viert' ...)
 function guests(t,psfWords){
- let ad=0,kid=0,m;const A=new RegExp(`\\b(${NP})\\s*(?:x\\s*)?(erwachsene\\w*|erw\\b|adults?|pax|pers\\w*|people|guests|gäste)`,'gi'),K=new RegExp(`\\b(${NP})\\s*(?:x\\s*)?(kinder\\w*|kind\\b|kids?|child\\w*|babys?|jugendliche\\w*|teens?)`,'gi');
+ let ad=0,kid=0,m;const A=new RegExp(`(?<![\\d.,/-])\\b(${NP})[ \\t]*(?:x[ \\t]*)?(erwachsene\\w*|erw\\b|adults?|pax|pers\\w*|people|guests|gäste)`,'gi'),K=new RegExp(`(?<![\\d.,/-])\\b(${NP})[ \\t]*(?:x[ \\t]*)?(kinder\\w*|kind\\b|kids?|child\\w*|babys?|jugendliche\\w*|teens?)`,'gi');
  const hasE=/erwachsene|adults?|erw\b/i.test(t);
  while(m=A.exec(t)){if(/transfer|shuttle|taxi/i.test(t.slice(Math.max(0,m.index-30),m.index)))continue;if(hasE&&/^pers|^people|^guests|^gäste|^pax/i.test(m[2]))continue;ad+=nv(m[1])}
  while(m=K.exec(t))kid+=nv(m[1]);
+ if(!ad){const f=t.match(/(?:personen(?:anzahl|zahl)?|erwachsene|adults?|gäste|guests|pax)\s*[:=]\s*(\d{1,2})\b/i);if(f)ad=+f[1]}
+ if(!kid){const f=t.match(/(?:kinder|children|kids)\s*[:=]\s*(\d{1,2})\b/i);if(f)kid=+f[1]}
  const ages=t.match(/erwachsene[^.\n]{0,20}alter von\s+((?:\d+\s*(?:,|und|&)\s*(?:und\s+)?)*\d+)/i);
  if(ages&&!ad){ad=ages[1].split(/\D+/).filter(Boolean).length;if(/\)\s*und ich\b/i.test(t))ad++}
  const baby=/\bbaby|säugling|kleinkind|infant|monate\s+alt/i.test(t),inbed=/im bett|in (?:our|my) bed|beistellbett|elternbett|kinderbett/i.test(t);
@@ -207,6 +218,66 @@ function room(t,ad,eff){
  if(tier==='Premium')return bed==='King'?'Premium King':'Classic Twin';
  return`${tier} ${bed}`}
 
+
+// ---------------------------------------------------------------------------
+// STAGE 2: DURATIONS ("in 2 Wochen", "für 10 Tage", "3 Nächte", "two weeks"), FLIGHT DATES, RELATIVE DAYS ("morgen", "next day")
+// ---------------------------------------------------------------------------
+// Finds every duration in the text and decides what it measures:
+//   stay = hotel nights, park = how long the car stays, trip = how long the guest is away (parking ends when the trip ends)
+function durations(t){
+ const out=[],re=new RegExp(`(?<![\\p{L}\\d.,:/-])(${NP})(?:[ \\t]*(?:-|–|bis|to|oder|or)[ \\t]*(${NP}))?[ \\t-]*(tägig\\w*|wöchig\\w*|nächtig\\w*|tage[n]?|tag|nächte[n]?|naechte[n]?|nacht|wochen|woche|monate[n]?|monat|days?|nights?|weeks?|months?)(?![\\p{L}])`,'giu');
+ let m;
+ while(m=re.exec(t)){const u=m[3].toLowerCase(),unit=/n[äa]cht|night|naecht/.test(u)?'n':/woche|week|wöchig/.test(u)?'w':/monat|month/.test(u)?'m':'d',n=nv(m[2]||m[1]);
+  if(!(n>0&&n<400))continue;
+  const s0=Math.max(0,m.index-90),pre=t.slice(s0,m.index).split(/(?<!\d)[.!?;]|\n/).pop(),post=t.slice(m.index+m[0].length,m.index+m[0].length+90).split(/(?<!\d)[.!?;]|\n/)[0];
+  const dist=rx=>{let d=1e9,q;const r1=new RegExp(rx.source,'gi');while(q=r1.exec(pre))d=Math.min(d,pre.length-(q.index+q[0].length));const r2=new RegExp(rx.source,'gi');while(q=r2.exec(post))d=Math.min(d,q.index);return d};
+  const park=dist(/park|stellplatz|stehen|abstell|auto\b|autos\b|pkw|fahrzeug|wagen|\bcar\b|vehicle|garage/),stay=dist(/übernacht|nacht|nächte|zimmer|schlaf|\broom|\bstay\b|sleep|hotel|night|bett/),
+   trip=dist(/urlaub|(?<!an)(?<!ab)reise|verreis|\bweg\b|away|trip|vacation|holiday|zurück|zurueck|rückkehr|wieder da|\bback\b|return|flug|flieg|ferien|kreuzfahrt|abwesen|unterwegs|kurztrip/);
+  const near=/(?:park\w*|stellplatz|auto|pkw|car)[ \t:]*(?:für|for)?[ \t]*$/i.test(t.slice(Math.max(0,m.index-18),m.index));
+  const best=Math.min(park,stay,trip);
+  let kind=unit==='n'?(near?'park':(trip<=30&&trip<stay?'trip':'stay')):best>=1e9?'trip':park===best?'park':trip===best?'trip':'stay';
+  out.push({n,unit,kind,idx:m.index,rel:/\b(?:in|nach|after|binnen|within)[ \t]*$/i.test(t.slice(Math.max(0,m.index-16),m.index))})}
+ return out}
+// Words like "morgen"/"next day" only count when they sit next to a leaving/flying word. Returns +1 / +2 days (0 = none)
+function relDay(b){
+ const fly='(?:flieg\\w*|abflug|abreis\\w*|reis\\w*|fly\\w*|leav\\w*|depart\\w*|check.?out|weiter\\w*|fahr\\w*|verlass\\w*)';
+ const day2='(?:(?:übermorgen|day after tomorrow)(?!\\s*(?:nicht|kein)))',day1='(?:(?:(?<![\\p{L}])morgen(?![\\p{L}])|tomorrow|next day|following day|the day after|am nächsten tag|am folgetag|tags darauf|am tag darauf)(?!\\s*(?:nicht|kein)))';
+ const near=d=>new RegExp(fly+'[^.\\n]{0,40}'+d+'|'+d+'[^.\\n]{0,25}'+fly,'iu').test(b)||(d===day1&&new RegExp(fly+'[^.\\n]{0,40}'+day1.replace('(?<![\\p{L}])morgen(?![\\p{L}])','(?<![\\p{L}])morgen(?![\\p{L}])'),'u').test(b));
+ return near(day2)?2:near(day1)?1:0}
+const dayAdd=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const unitAdd=(d,u)=>u.unit==='m'?new Date(d.getFullYear(),d.getMonth()+u.n,d.getDate()):dayAdd(d,u.unit==='w'?7*u.n:u.n);
+// MAIN LOGIC of stage 2. Fills missing arrival / departure / parking-end from flights, durations and "night before" phrases.
+// R = date tokens already found (arr/dep/pf/pt), G = classified groups, DU = durations, notes = messages shown to the user
+function refine(R,G,b,psf,DU,notes){
+ const T=d=>({y:d.getFullYear(),m:d.getMonth()+1,d:d.getDate()}),D=x=>x&&new Date(x.y,x.m-1,x.d),same=(x,y)=>x&&y&&x.d===y.d&&x.m===y.m&&x.y===y.y;
+ const tripG=G.find(g=>g.b&&g.f==='trip');
+ let out=tripG?tripG.a:G.find(g=>g.f==='out'&&!g.b)?.a,back=tripG?tripG.b:G.find(g=>g.f==='back'&&!g.b)?.a;
+ // a trip range (Reisedaten 03.10.-17.10.) is NOT the hotel stay and NOT the parking start
+ if(tripG){if(same(R.pf,tripG.a))R.pf=undefined;if(same(R.arr,tripG.a)&&same(R.dep,tripG.b)){R.arr=R.dep=undefined}if(same(R.pt,tripG.b))R.pt=undefined}
+ const stayD=DU.find(x=>x.kind==='stay'),tripD=DU.find(x=>x.kind==='trip'),parkD=DU.find(x=>x.kind==='park');
+ const nightFromSame=0,night=/vorabend|nacht davor|abend davor|abend vorher|tag davor|vortag|night before|evening before|day before/i.test(b);
+ let arr=D(R.arr),dep=D(R.dep),rel=relDay(b);
+ // 1) "fliege morgen" / "fly out the next day": flight date = arrival + 1 (or 2)
+ if(!out&&arr&&rel){out=T(dayAdd(arr,rel));notes.push('Abflug = Anreise +'+rel+' Tag(e) (relatives Datum)')}
+ // 2) hotel night BEFORE the first travel day ("Vorabend", "Nacht davor") or simply the day before a flight
+ const first=out||R.pf||(G.length===1?G[0].a:null);
+ if(night&&first&&(!arr||same(R.arr,first))){if(psf&&!R.pf&&same(R.arr,first))R.pf=T(D(first));arr=dayAdd(D(first),-1);dep=D(first);notes.push('Übernachtung am Vorabend von '+fd(first))}
+ else if(!arr&&out){arr=dayAdd(D(out),-1);dep=D(out);notes.push('Keine Übernachtung genannt: Vorabend des Abflugs angenommen')}
+ // 3) departure from hotel: explicit nights > flight day
+ if(!R.dep&&!(night&&first&&dep)){
+  if(stayD&&arr){dep=unitAdd(arr,stayD);notes.push('Abreise aus '+stayD.n+' Nächten berechnet')}
+  else if(out&&arr&&D(out)>arr)dep=D(out)}
+ // 4) end of parking: explicit date > return flight > trip length > parking length > "during our stay"
+ let pt=D(R.pt);
+ if(!pt&&psf){
+  const f=out?D(out):dep||(arr&&dayAdd(arr,1));
+  if(back){pt=D(back);notes.push('Parken bis = Rückflug/Rückkehr')}
+  else if(tripD&&f){pt=(tripD.rel||tripD.unit!=='d')?unitAdd(f,tripD):dayAdd(f,tripD.n-1);notes.push('Parken bis aus Reisedauer berechnet ('+tripD.n+tripD.unit+')')}
+  else if(parkD){const s=D(R.pf)||arr;if(s){pt=dayAdd(unitAdd(s,parkD),-1);notes.push('Parken bis aus Parkdauer berechnet ('+parkD.n+parkD.unit+')')}}
+  else if(dep&&/park|stellplatz/i.test(b)&&(!R.pf||same(R.pf,R.arr))&&!tripD&&!parkD&&!back){pt=dep;notes.push('Parken bis = Abreise (keine Parkdauer genannt)')}
+  else if(dep&&/(?:in dieser zeit|während (?:des|unseres|der|unsere)|solange wir|during (?:the|our|this) (?:stay|time))/i.test(b))pt=dep}
+ if(arr)R.arr=T(arr);if(dep)R.dep=T(dep);if(pt)R.pt=T(pt)}
+
 // MAIN PARSER: combines everything above and returns one object (type, language, dates, guests, category, breakfast, name)
 function parse(raw){
  let t=raw.replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[\u00a0\u200b\ufeff]/g,' ').replace(/\r/g,'');
@@ -214,26 +285,35 @@ function parse(raw){
  let b=t.split(/\n(?=--\s*$|-{8,}|Von meinem|Sent from|Gesendet von|Bitte beachten Sie)/im)[0];
  b=b.replace(/^(?:Von|Gesendet|An|Betreff|From|Sent|To|Subject|Cc):.*$/gim,'').replace(/(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{1,2})\.(\d{2,4})(?!\d)/g,(m,a,x,c,d)=>+x>12&&+c<=12?`${a}-${x}.${c}.${d}`:m);
  let psf=PSF.test(b);b=b.replace(PSF,' PSF ');
+ // negations: 'kein Auto', 'ohne Parkplatz', 'no car' must not count as parking
+ b=b.replace(/(?:kein(?:e|en|em)?|ohne|no|without(?:\s+a)?)\s+(?:eigenes\s+)?(?:auto|pkw|parkplatz|parkplätze|fahrzeug|wagen|car|parking|stellplatz)\w*/gi,' ');
  const tk=dates(b),G=classify(b,groups(b,tk),tk);
  const S=G.filter(g=>g.c==='stay'),P=G.filter(g=>g.c==='park'),X=G.filter(g=>!g.c&&g.b);
- psf=psf||P.length>0||/\bpark|stellplatz|parking|(?:auto|fahrzeug|car).{0,30}(?:stehen|lassen|abstell|leave)/i.test(b);
+ psf=psf||P.length>0||/\bpark|\bpa?k+pla\w*|stellplatz|parking|(?:auto|fahrzeug|car).{0,30}(?:stehen|lassen|abstell|leave)|mit (?:dem |unserem |meinem |dem eigenen )?(?:auto|pkw|wagen)\b|by car|with (?:our|my|a|the) car|per auto/i.test(b);
+ const DU=durations(b);
+ // a return flight / trip length / parking length also means 'the car stays here' -> Park Sleep & Fly (unless the guest travels by train/taxi/bus)
+ psf=psf||((G.some(g=>g.f==='back'||g.f==='trip')||DU.some(x=>x.kind==='trip'||x.kind==='park'))&&!/\b(?:zug|bahn|s-bahn|taxi|train|bus)\b/i.test(b));
  let sr=S.find(g=>g.b),pr=P.find(g=>g.b);
  if(!pr&&psf&&X.length)pr=X.shift();if(!sr&&X.length)sr=X[0];
  const R={};
  if(sr){R.arr=sr.a;R.dep=sr.b}else{R.arr=S.find(g=>!g.b&&g.k!=='dep')?.a;R.dep=S.find(g=>!g.b&&g.k==='dep')?.a}
  if(pr){R.pf=pr.a;R.pt=pr.b}else{const ps=P.filter(g=>!g.b),f=ps.find(g=>g.k==='from'),to=ps.find(g=>g.k==='to')||G.find(g=>g.c==='ret'&&!g.b),u=ps.find(g=>!g.k);
   R.pf=f?.a;R.pt=to?.a;if(u){if(!f&&!R.arr&&!to)R.pf=u.a;else if(!to)R.pt=u.a}}
- if(!R.dep&&!psf){const r=G.find(g=>g.c==='ret'&&!g.b);R.dep=r?.a}
+ refine(R,G,b,psf,DU,notes);
  let dep=R.dep&&ymd(R.dep),arr=R.arr&&ymd(R.arr);
  if(arr&&!dep){dep=new Date(arr.getFullYear(),arr.getMonth(),arr.getDate()+1);notes.push('Abreise tidak ditemukan, diasumsikan +1 malam')}
  let pf=R.pf&&ymd(R.pf),pt=R.pt&&ymd(R.pt);
+ // years are guessed per date when missing; keep the order arrival <= departure <= parking end (e.g. 18.12 -> next year, 26.12 must follow)
+ const bump=d=>new Date(d.getFullYear()+1,d.getMonth(),d.getDate());
+ if(arr&&dep&&dep<arr&&arr-dep<3.3e10){dep=bump(dep);notes.push('Jahr der Abreise angepasst')}
+ if(arr&&pt&&pt<arr&&arr-pt<3.3e10){pt=bump(pt);notes.push('Jahr von Parken bis angepasst')}
  if(psf&&!pf&&arr&&pt){pf=arr;notes.push('Parken ab = Anreise (diasumsikan)')}
  if(psf&&pf&&arr&&pf<arr-864e5)notes.push('Parken dimulai sebelum menginap (Parken vor Reise)');
   if(arr&&pt&&pt<arr)notes.push('Parken bis liegt vor Anreise, cek tanggal/typo')
  if(S.filter(g=>g.b).length>1)notes.push('Lebih dari 1 Übernachtung ditemukan: '+S.filter(g=>g.b).map(g=>fd(g.a)+'–'+fd(g.b)).join(' & '));
  const today=new Date(Date.now()-864e5);if(arr&&arr<today)notes.push('Anreise di masa lalu, cek tahun/typo');
  const gu=guests(b,psf),rm=Math.max(1,...[...b.matchAll(new RegExp(`\\b(${NP})\\s*(?:x\\s*)?(?:[a-zäöü]*zimmer|dz\\b|ez\\b|rooms?\\b)`,'gi'))].map(m=>nv(m[1]))),
- bf=/ohne\s+fr[üu]h|kein\w*\s+fr[üu]h|fr[üu]hst[üu]ck\W+(?:\w+\W+){0,5}(?:ausfall|fällt|fallen)|without breakfast|no breakfast|room only|nur übernachtung/i.test(b)?'exclusive':/(?:mit|inkl\w*|incl\w*)\s+(?:dem\s+|das\s+)?fr[üu]h|fr[üu]hst[üu]ck\s+(?:inkl|dabei|mit)|with breakfast|breakfast included|incl\w*\.? breakfast|bed and breakfast/i.test(b)?'inclusive':'exclusive';
+ bf=/ohne\s+fr[üu]h|kein\w*\s+fr[üu]h|fr[üu]hst[üu]ck\W+(?:\w+\W+){0,5}(?:ausfall|fällt|fallen)|without breakfast|no breakfast|room only|nur übernachtung/i.test(b)?'exclusive':/(?:mit|inkl\w*|incl\w*|und)\s+(?:dem\s+|das\s+|ein\s+)?fr[üu]h|fr[üu]hst[üu]ck\s+(?:inkl|dabei|mit|bitte|gewünscht|erwünscht|dazu|buchen|wäre)|with breakfast|and breakfast|breakfast (?:included|please|too)|incl\w*\.? breakfast|bed and breakfast/i.test(b)?'inclusive':'exclusive';
  if(!/früh|breakfast/i.test(b))notes.push('Frühstück tidak disebut, default Exclusive');
  return{type:psf?'psf':'ind',lang:lang(b),last:nm.l||'',first:nm.f||'',arr:iso(arr),dep:iso(dep),pf:iso(pf),pt:iso(pt),cat:room(b,gu.ad,gu.eff),ad:gu.ad,kid:gu.kid,eff:gu.eff,b,rm,bf,notes,G}}
 // Format a parsed date object as dd.mm.yyyy (used in notes)
@@ -266,6 +346,27 @@ function extra(raw,R){
  const cm=t.match(new RegExp(`(?<![\\p{L}\\d])(${NP})\\s*(?:x\\s*)?(?:autos?|pkw(?:-?stellpl\\p{L}+)?|fahrzeuge?|wagen|cars?|vehicles?|stellpl(?:ätze|atz)|parkpl(?:ätze|atz))`,'iu'));X.cars=cm?nv(cm[1]):0;
  const f=(R.first||'').split(' ').pop().toLowerCase(),ctx=t.match(/\b(Herr|Frau|Mr|Mrs|Ms)\.?\s+(?:Dr\.\s+)?\p{Lu}/u);
  X.sal=FEM.has(f)?'f':FN.has(f)&&!/\b(?:und|and|&)\b/.test(L.find(l=>l.includes(R.last||'§'))||'')?'m':'x';
+
+ // ---- web-form style inquiries ("Vorname: Lisa", "PLZ: 80331", "Ort: München" ...) override everything guessed above
+ const fm=re=>{const m=t.match(re);return m?m[1].trim():''};
+ const ff=fm(/^[ \t]*(?:vorname|first\s*name|given\s*name)[ \t]*[:=][ \t]*(.+)$/im),fl=fm(/^[ \t]*(?:nachname|last\s*name|surname|familienname)[ \t]*[:=][ \t]*(.+)$/im),fnm=fm(/^[ \t]*name[ \t]*[:=][ \t]*(.+)$/im);
+ X.first=ff;X.last=fl;
+ if(!ff&&!fl&&fnm){if(fnm.includes(',')){const q=fnm.split(',');X.last=q[0].trim();X.first=q[1].trim()}else{const q=fixName(fnm).split(' ');X.last=q.pop();X.first=q.join(' ')}}
+ const fs=fm(/^[ \t]*(?:stra(?:ß|ss)e(?:[ \t]*(?:\/|und|&)?[ \t]*(?:hausnummer|nr\.?))?|adresse|address|street)[ \t]*[:=][ \t]*(.+)$/im);
+ if(fs){const st=fs.match(/^(.*?)[\s,]+(\d+\s*[a-zA-Z]?(?:\s*[-\/]\s*\d+)?)$/);X.street=st?st[1]:fs;X.nr=st?st[2]:''}
+ const fz=fm(/^[ \t]*(?:plz|postleitzahl|zip(?:[ \t]*code)?|post[ \t]*code)[ \t]*[:=][ \t]*(\d{4,5})/im),fc=fm(/^[ \t]*(?:ort|stadt|city|town|wohnort)[ \t]*[:=][ \t]*(.+)$/im),fco=fm(/^[ \t]*(?:land|country)[ \t]*[:=][ \t]*(.+)$/im);
+ if(fz)X.zip=fz;if(fc)X.city=fc;
+ if(fco){const M={deutschland:'DE',germany:'DE',österreich:'AT',austria:'AT',schweiz:'CH',switzerland:'CH',frankreich:'FR',france:'FR',italien:'IT',italy:'IT',niederlande:'NL',netherlands:'NL',polen:'PL',poland:'PL',spanien:'ES',spain:'ES'};X.country=M[fco.toLowerCase()]||(/^[A-Za-z]{2}$/.test(fco)?fco.toUpperCase():X.country)}
+ const fcomp=fm(/^[ \t]*(?:firma|unternehmen|company|organisation|reisebüro)[ \t]*[:=][ \t]*(.+)$/im);if(fcomp)X.company=fcomp;
+ // ---- city from free text: "wir kommen aus Augsburg", "Stammkunde aus Passau", "Grüße aus München", "we live in Hamburg"
+ if(!X.city){const bad=/^(?:dem|der|den|ihrem|ihrer|sicht|diesem|unserer|meiner)$/i,cityOk=c=>c&&/^\p{Lu}/u.test(c)&&c.length>2&&!bad.test(c);
+  const pats=[/\b(?:kommen|komme|reisen|reise|wohnen|wohne|stammen|fahren|fahre|anreisen|reisen)\s+(?:\p{L}+\s+){0,2}?aus\s+(?:dem\s+Raum\s+)?([^\s,.;!?]+)/iu,/(?:Stammkunde|Stammgast|Gast|Kunde)\s+aus\s+([^\s,.;!?]+)/iu,/(?:grüße?|gruß|grüsse|greetings|regards)\s+aus\s+([^\s,.;!?]+)/iu,/\b(?:we|I)\s+(?:are\s+)?(?:come|coming|live|living|based|travel(?:ling)?)\s+(?:from|in)\s+([^\s,.;!?]+)/iu];
+  for(const re of pats){const m=t.match(re);if(m&&cityOk(m[1])){X.city=m[1];break}}}
+ // signature: a line with just a city right below the name ("John Mills\nPassau")
+ if(!X.city&&R.last){const i=L.findIndex(l=>l.includes(R.last)&&(!R.first||l.includes(R.first)));
+  for(let j=i+1;i>=0&&j<=i+3&&j<L.length;j++){const l=L[j];if(/^\p{Lu}[\p{L}-]{2,24}(?:\s\p{Lu}[\p{L}-]{2,24})?$/u.test(l)&&!CNT.test(l)&&!/^(?:Tel|Telefon|Phone|Mobil|Fax|Email|Mail|Germany|Deutschland|Österreich|Schweiz|Front|Hotel)/i.test(l)){X.city=l;break}}}
+ // fallback names: "Mein Name ist Anna Berger", "my name is ..."
+ if(!X.first&&!X.last&&!R.last){const m=t.match(/(?:mein name ist|ich heiße|ich heisse|my name is|this is)\s+([^\n,.]+)/i),q=m&&m[1].trim().match(/^(?:Herr|Frau|Dr\.?)?\s*(\p{Lu}[\p{L}'-]+(?:\s+\p{Lu}[\p{L}'-]+){1,2})/u);if(q){const k=fixName(q[1]).split(' ');X.last=k.pop();X.first=k.join(' ')}}
  return X}
 </script>
 <script>/** @license
@@ -833,7 +934,7 @@ const d2=s=>s?s.split('-').reverse().join('.'):'';
 // Runs the parsers on the pasted inquiry and fills the state: rooms are split (adults evenly, kids max 2 per room),
 // only as many rooms as cars get 'PSF', the rest 'Individual'
 function apply(raw){const R=parse(raw),X=extra(raw,R),tt=window.TI0==='Dr.'?'d':window.TI0==='Prof.'?'p':'',n=Math.max(1,R.rm),cars=Math.max(1,X.cars||1);
- Object.assign(S,{lang:R.lang,last:R.last,first:R.first||'',sal:X.sal==='x'?'x':X.sal+tt,street:X.street,nr:X.nr,zip:X.zip,city:X.city,country:X.country,phone:X.phone,email:X.email,
+ Object.assign(S,{lang:R.lang,last:X.last||R.last,first:X.first||R.first||'',sal:X.sal==='x'?'x':X.sal+tt,street:X.street,nr:X.nr,zip:X.zip,city:X.city,country:X.country,phone:X.phone,email:X.email,
   n:''+n,gedit:0});
  let kl=R.kid;const rem=R.ad%n,red=R.kid-R.eff;
  for(let i=1;i<=n;i++){const a=Math.floor(R.ad/n)+(i<=rem?1:0),k=Math.min(2,kl);kl-=k;
